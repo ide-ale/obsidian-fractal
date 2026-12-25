@@ -5,7 +5,9 @@
 [![Obsidian Desktop & Mobile](https://img.shields.io/badge/Obsidian-Desktop%20%26%20Mobile-7c3aed?style=flat-square)](https://obsidian.md)
 [![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20my%20work-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/alessandroabrami)
 
-**Fractal** lets you visualize and edit standard Markdown notes in a **column-based card tree layout** (inspired by Gingko) or a full **Mind-Map view**, mapped directly to your note's Markdown heading hierarchy (`#` through `######`) without modifying your underlying file format.
+> **Turn any Markdown note into an interactive column tree and mind-map — powered purely by your headings.**
+
+**Fractal** maps your standard Markdown heading hierarchy (`#` through `######`) into a focused **column-based card tree** and a full **Mind-Map view**, so you can navigate, reorganize, and edit long notes spatially without ever modifying your underlying `.md` file format.
 
 ![Fractal column tree navigation in Obsidian Default theme](https://raw.githubusercontent.com/ide-ale/obsidian-fractal/main/docs/media/fractal-columns-navigation.jpg)
 

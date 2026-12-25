@@ -1,9 +1,9 @@
 {
 	"id": "fractal",
 	"name": "Fractal",
-	"version": "1.0.6",
+	"version": "1.0.7",
 	"minAppVersion": "1.4.5",
-	"description": "Visualize and edit notes in a column-based card tree or mind-map layout using standard Markdown heading hierarchy.",
+	"description": "Turn any Markdown note into an interactive column tree and mind-map — powered purely by your headings.",
 	"author": "Alessandro Abrami",
 	"authorUrl": "https://github.com/ide-ale",
 	"fundingUrl": "https://ko-fi.com/alessandroabrami",

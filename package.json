@@ -1,7 +1,7 @@
 {
 	"name": "fractal",
-	"version": "1.0.6",
-	"description": "Visualize and edit Obsidian notes in a column-based card tree layout using standard Markdown heading hierarchy.",
+	"version": "1.0.7",
+	"description": "Turn any Markdown note into an interactive column tree and mind-map — powered purely by your headings.",
 	"main": "main.js",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
@@ -11,6 +11,7 @@
 	"keywords": [
 		"obsidian",
 		"obsidian-plugin",
+		"mindmap",
 		"gingko",
 		"outliner",
 		"markdown"

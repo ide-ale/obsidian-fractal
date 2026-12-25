@@ -218,13 +218,30 @@ function getLineOfHeadingId(markdownView: MarkdownView, targetId: string, app: A
 // Parser & Serializer Helpers
 function parseMarkdown(text: string, title: string): { root: FractalCard, frontmatter: string } {
 	let frontmatter = "";
-	let markdownContent = text;
-	
-	// Detect YAML Frontmatter with support for Windows and Unix newlines
-	const fmMatch = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+	// Strip UTF-8 BOM only for parsing so frontmatter detection works reliably
+	const normalizedInput = text.startsWith("\uFEFF") ? text.slice(1) : text;
+	let markdownContent = normalizedInput;
+
+	// Detect YAML Frontmatter with support for Windows and Unix newlines,
+	// validated with parseYaml so leading horizontal rules (`---`) are never mistaken for YAML
+	const fmMatch = normalizedInput.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
 	if (fmMatch) {
-		frontmatter = fmMatch[1];
-		markdownContent = text.substring(fmMatch[0].length);
+		const candidateYaml = fmMatch[1];
+		let isValidFrontmatter = false;
+		if (candidateYaml.trim().length > 0) {
+			try {
+				const parsedYaml: unknown = parseYaml(candidateYaml);
+				if (parsedYaml !== null && typeof parsedYaml === "object" && !Array.isArray(parsedYaml)) {
+					isValidFrontmatter = true;
+				}
+			} catch {
+				isValidFrontmatter = false;
+			}
+		}
+		if (isValidFrontmatter) {
+			frontmatter = candidateYaml;
+			markdownContent = normalizedInput.substring(fmMatch[0].length);
+		}
 	}
 
 	const root: FractalCard = {
@@ -458,6 +475,9 @@ function postProcessRenderedMarkdown(el: HTMLElement, app?: App, sourcePath?: st
 	}
 	
 	for (const textNode of textNodesToCheck) {
+		if (textNode.parentElement?.closest("code, pre, .math, .cm-math")) {
+			continue;
+		}
 		const text = textNode.nodeValue || "";
 		const checkMatch = text.match(/^(\s*(?:\d+\.|-|\*)?\s*)\[([ xX])\]\s*/);
 		if (checkMatch) {
@@ -604,6 +624,7 @@ export class FractalView extends TextFileView {
 	activeEditorObserver: MutationObserver | null = null;
 	renderGeneration: number = 0;
 	renderedCardState: WeakMap<HTMLElement, { title: string; content: string; expanded: boolean; childCount: number }> = new WeakMap();
+	columnDropTargets: WeakMap<HTMLElement, { level: number; parentCard: FractalCard }> = new WeakMap();
 	renderedCardComponents: Map<HTMLElement, Component> = new Map();
 	introRenderComponent: Component | null = null;
 
@@ -626,7 +647,7 @@ export class FractalView extends TextFileView {
 	}
 
 	unloadComponentsInContainer(container: HTMLElement) {
-		const cardEls = Array.from(container.querySelectorAll<HTMLElement>(".fractal-card"));
+		const cardEls = Array.from(container.querySelectorAll<HTMLElement>(".fractal-card, .fractal-mindmap-node"));
 		for (const el of cardEls) {
 			this.unloadCardComponent(el);
 		}
@@ -860,6 +881,83 @@ export class FractalView extends TextFileView {
 	}
 
 	saveActiveEdit() {
+		if (this.editingYaml) {
+			let newFrontmatter = this.frontmatter;
+			if (this.activeEditorInstance) {
+				if (this.activeEditorInstance.__fractalReady) {
+					try {
+						const rawVal = this.activeEditorInstance.getViewData();
+						const fmMatch = rawVal.match(/^---\r?\n([\s\S]*?)\r?\n?---(?:\r?\n|$)/);
+						if (fmMatch) {
+							newFrontmatter = fmMatch[1];
+						}
+					} catch (err) {
+						console.error("Fractal: Failed to get YAML view data", err);
+					}
+				}
+			} else {
+				const rawYamlEl = this.contentEl.querySelector<HTMLTextAreaElement>(".fractal-yaml-edit-raw");
+				if (rawYamlEl) {
+					newFrontmatter = rawYamlEl.value;
+				}
+			}
+			if (this.frontmatter !== newFrontmatter) {
+				this.pushHistory();
+				this.frontmatter = newFrontmatter;
+				this.requestSave();
+			}
+			this.cleanupActiveEditor();
+			this.editingYaml = false;
+			if (this.editBlurTimeout) {
+				window.clearTimeout(this.editBlurTimeout);
+				this.editBlurTimeout = null;
+			}
+			return;
+		}
+
+		if (this.editingRootContent) {
+			let newContent = this.root.content;
+			if (this.activeEditorInstance) {
+				if (this.activeEditorInstance.__fractalReady) {
+					try {
+						newContent = this.activeEditorInstance.getViewData();
+					} catch (err) {
+						console.error("Fractal: Failed to get intro view data", err);
+					}
+				}
+			} else {
+				const rawIntroEl = this.contentEl.querySelector<HTMLTextAreaElement>(
+					".fractal-metadata-panel .fractal-card-edit-body-raw, .fractal-mindmap-node.is-root .fractal-card-edit-body-raw"
+				);
+				if (rawIntroEl) {
+					newContent = rawIntroEl.value;
+				}
+			}
+			const rootTitleInput = this.contentEl.querySelector<HTMLInputElement>(".fractal-mindmap-node.is-root .fractal-card-edit-title");
+			if (rootTitleInput && this.file) {
+				const rawName = rootTitleInput.value.trim().replace(/[\\/:*?"<>|]/g, "");
+				if (rawName && rawName !== this.file.basename) {
+					const parentPath = this.file.parent && this.file.parent.path !== "/" ? `${this.file.parent.path}/` : "";
+					const newPath = `${parentPath}${rawName}.md`;
+					void this.app.fileManager.renameFile(this.file, newPath).catch((err: unknown) => {
+						new Notice(`Could not rename note: ${err instanceof Error ? err.message : String(err)}`);
+					});
+				}
+			}
+			if (this.root.content !== newContent) {
+				this.pushHistory();
+				this.root.content = newContent;
+				this.requestSave();
+			}
+			this.cleanupActiveEditor();
+			this.editingRootContent = false;
+			if (this.editBlurTimeout) {
+				window.clearTimeout(this.editBlurTimeout);
+				this.editBlurTimeout = null;
+			}
+			return;
+		}
+
 		if (this.editingCardId === null) return;
 		
 		const cardEl = Array.from(this.contentEl.querySelectorAll(".fractal-card")).find(
@@ -1063,6 +1161,15 @@ export class FractalView extends TextFileView {
 	setViewData(data: string, clear: boolean): void {
 		if (clear) {
 			this.resetDocumentState();
+		} else {
+			if (data === this.data || data === this.getViewData()) {
+				this.data = data;
+				return;
+			}
+			if (this.editingCardId !== null || this.editingYaml || this.editingRootContent) {
+				// Preserve active inline editor when background sync/autosave refreshes the file
+				return;
+			}
 		}
 		this.data = data;
 		const parsed = parseMarkdown(data, this.file ? this.file.basename : "Untitled");
@@ -1108,6 +1215,16 @@ export class FractalView extends TextFileView {
 	}
 
 	async onClose(): Promise<void> {
+		if (this.isZenMode) {
+			const workspace = this.app.workspace;
+			if (workspace.leftSplit && !this.savedLeftCollapsed) {
+				workspace.leftSplit.expand();
+			}
+			if (workspace.rightSplit && !this.savedRightCollapsed) {
+				workspace.rightSplit.expand();
+			}
+			this.isZenMode = false;
+		}
 		this.resetDocumentState();
 		await super.onClose();
 	}
@@ -2471,14 +2588,19 @@ export class FractalView extends TextFileView {
 			setIcon(btnSave, "check");
 			btnSave.addEventListener("click", (e) => {
 				e.stopPropagation();
-				if (activeCard) {
-					const cardEl = Array.from(this.contentEl.querySelectorAll(".fractal-card")).find(
+				const editingCard = this.editingCardId
+					? this.findCardById(this.root, this.editingCardId)
+					: null;
+				if (editingCard) {
+					const cardEl = Array.from(this.contentEl.querySelectorAll<HTMLElement>(".fractal-card")).find(
 						el => el.getAttribute("data-id") === this.editingCardId
-					) as HTMLElement;
+					);
 					if (cardEl) {
-						const titleInput = cardEl.querySelector(".fractal-card-edit-title") as HTMLInputElement;
-						const editorContainer = cardEl.querySelector(".lineage-inline-editor") as HTMLElement;
-						this.triggerAutoSaveAndExit(activeCard, titleInput, editorContainer || cardEl);
+						const titleInput = cardEl.querySelector<HTMLInputElement>(".fractal-card-edit-title");
+						const editorContainer = cardEl.querySelector<HTMLElement>(".lineage-inline-editor");
+						if (titleInput) {
+							this.triggerAutoSaveAndExit(editingCard, titleInput, editorContainer || cardEl);
+						}
 					}
 				}
 			});
@@ -4088,6 +4210,10 @@ export class FractalView extends TextFileView {
 	}
 
 	setupColumnDragAndDrop(listEl: HTMLElement, level: number, parentCard: FractalCard) {
+		const alreadyBound = this.columnDropTargets.has(listEl);
+		this.columnDropTargets.set(listEl, { level, parentCard });
+		if (alreadyBound) return;
+
 		listEl.addEventListener("dragover", (e) => {
 			e.preventDefault();
 			const target = e.target as HTMLElement;
@@ -4111,7 +4237,10 @@ export class FractalView extends TextFileView {
 			const target = e.target as HTMLElement;
 			if (target.closest(".fractal-card")) return;
 
-			this.handleCardDropToColumn(draggedId, level, parentCard);
+			const targetInfo = this.columnDropTargets.get(listEl);
+			if (!targetInfo) return;
+
+			this.handleCardDropToColumn(draggedId, targetInfo.level, targetInfo.parentCard);
 		});
 	}
 
@@ -4359,6 +4488,8 @@ export class FractalView extends TextFileView {
 		}
 
 		this.editingCardId = newCard.id;
+		this.originalCardTitle = newCard.title;
+		this.originalCardContent = newCard.content;
 		this.selectedLevel = level;
 		if (this.currentVisualization === "mindmap") {
 			this.mindMapExpandedNodeId = newCard.id;
