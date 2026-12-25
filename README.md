@@ -128,6 +128,12 @@ Browse branches left-to-right, expand active cards with rich Markdown (embedded 
 
 ---
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) or [GitHub Releases](https://github.com/ide-ale/obsidian-fractal/releases) for a detailed history of changes in each version.
+
+---
+
 ## Support
 
 If Fractal helps your writing, research, or planning workflow, you can support ongoing development on Ko-fi:

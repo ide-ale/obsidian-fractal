@@ -36,10 +36,36 @@ jobs:
             manifest.json
             styles.css
 
+      - name: Extract release notes from CHANGELOG.md
+        id: changelog
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+          const fs = require("fs");
+          const tag = process.env.TAG_NAME.replace(/^v/, "");
+          if (!fs.existsSync("CHANGELOG.md")) process.exit(0);
+          const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+          const headerPrefix = "## [" + tag + "]";
+          const startIdx = lines.findIndex((l) => l.startsWith(headerPrefix));
+          if (startIdx === -1) process.exit(0);
+          const bodyLines = [];
+          for (let i = startIdx + 1; i < lines.length; i++) {
+            if (/^## \[/.test(lines[i]) || /^\[[^\]]+\]:\s+https?:\/\//.test(lines[i])) break;
+            bodyLines.push(lines[i]);
+          }
+          const body = bodyLines.join("\n").trim();
+          if (body) {
+            fs.writeFileSync("release-notes.md", body + "\n");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "has_notes=true\n");
+          }
+          '
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: ${{ steps.changelog.outputs.has_notes == 'true' && 'release-notes.md' || '' }}
+          generate_release_notes: ${{ steps.changelog.outputs.has_notes != 'true' }}
           files: |
             main.js
             manifest.json
